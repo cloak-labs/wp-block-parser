@@ -248,6 +248,53 @@ $blockParser->registerTransformer(MyCustomBlockTransformer::class);
 $blockData = $blockParser->parseBlocksFromPost($postId);
 ```
 
+Block-specific behavior is a separate class dispatched by `CoreBlockTransformer`. `CoreImageTransformer` and `CoreButtonTransformer` are registered by default. Extend one of those classes to keep its behavior and add your own, or extend `AbstractBlockSpecificTransformer` for a block that does not have one yet. The static `$blockName` property selects the block. Registering another class with the same name replaces the earlier one. Each class is constructed with no arguments.
+
+Add the filter before the parser is constructed. CloakWP builds its parser during `init`, so a theme or plugin can register the filter as its file loads:
+
+```php
+use CloakWP\BlockParser\Transformers\AbstractBlockSpecificTransformer;
+use CloakWP\BlockParser\Transformers\CoreButtonTransformer;
+
+class MyButtonTransformer extends CoreButtonTransformer
+{
+  public function transform(array $block, WP_Block $source, int|null $postId = null): array
+  {
+    $block = parent::transform($block, $source, $postId);
+    $block['attrs']['tracking'] = 'button';
+
+    return $block;
+  }
+}
+
+class QuoteTransformer extends AbstractBlockSpecificTransformer
+{
+  protected static string $blockName = 'core/quote';
+
+  public function transform(array $block, WP_Block $source, int|null $postId = null): array
+  {
+    $block['attrs']['citation'] ??= '';
+
+    return $block;
+  }
+}
+
+add_filter('cloakwp/block_parser/block_transformers', function (array $classes) {
+  $classes[] = MyButtonTransformer::class;
+  $classes[] = QuoteTransformer::class;
+
+  return $classes;
+});
+```
+
+When you own the parser, register a class on that instance. This also clears its cached post trees:
+
+```php
+$blockParser->registerBlockTransformer(QuoteTransformer::class);
+```
+
+These classes run for blocks handled by `CoreBlockTransformer`, including core blocks and other blocks that fall through to it. Replacing the core transformer with a subclass keeps the registry. `cloakwp/block` and `cloakwp/block/name=<block>` remain available for adjustments after transformation.
+
 </details>
 
 <details>
@@ -341,7 +388,7 @@ composer test -- --order-by=random --random-order-seed=42
 The suite covers serialized Gutenberg content, nested blocks, synced patterns
 (including deleted references), custom transformers, WordPress block bindings,
 hook modifiers and filter order, HTML/query/meta attribute sources, image
-dimensions, ACF formatting and nested groups, and profiling response headers.
+dimensions, block-specific transformers, ACF formatting and nested groups, and profiling response headers.
 
 WordPress core is a development-only Composer dependency. The bootstrap loads
 its real parser, block objects, hooks, REST schema validation, HTML processing,

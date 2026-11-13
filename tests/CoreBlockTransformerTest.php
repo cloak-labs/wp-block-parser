@@ -115,4 +115,26 @@ final class CoreBlockTransformerTest extends ParserTestCase
     $this->assertSame(['id' => 7], $result['attrs']);
     $this->assertSame([], TestEnvironment::$attachmentRequests);
   }
+
+  public function testButtonTextDecodesHtmlEntitiesWithoutChangingOtherRichText(): void
+  {
+    $this->registerBlock('core/button', [
+      'text' => ['type' => 'rich-text', 'source' => 'rich-text', 'selector' => 'a,button'],
+      'url' => ['type' => 'string', 'source' => 'attribute', 'selector' => 'a', 'attribute' => 'href'],
+    ]);
+    add_filter('cloakwp/block/include_rendered', '__return_false');
+    $transformer = new CoreBlockTransformer();
+
+    $button = $transformer->transform($this->wpBlock('core/button', [],
+      '<div class="wp-block-button"><a class="wp-block-button__link wp-element-button" href="/contact?x=1&amp;y=2">'
+      . 'Fish &amp; Chips &lt; $10&#8217;s&nbsp;menu</a></div>'), 42);
+    $formatted = $transformer->transform($this->wpBlock('core/button', [],
+      '<div class="wp-block-button"><a class="wp-block-button__link"><strong>Fish</strong> &amp; Chips</a></div>'), 42);
+    $paragraph = $transformer->transform($this->wpBlock('core/paragraph', [], '<p>Fish &amp; Chips</p>'), 42);
+
+    $this->assertSame('Fish & Chips < $10’s' . "\u{00A0}" . 'menu', $button['attrs']['text']);
+    $this->assertSame('/contact?x=1&y=2', $button['attrs']['url']);
+    $this->assertSame('<strong>Fish</strong> & Chips', $formatted['attrs']['text']);
+    $this->assertSame('Fish &amp; Chips', $paragraph['attrs']['content']);
+  }
 }

@@ -69,6 +69,20 @@ class BlockParser
   }
 
   /**
+   * Replace the transformer for one block name, or register one for a block
+   * that does not have one yet. The class is constructed with no arguments.
+   */
+  public function registerBlockTransformer(string $transformerClass): void
+  {
+    $transformer = $this->transformers['core'] ?? null;
+    if (!$transformer instanceof CoreBlockTransformer) {
+      throw new \InvalidArgumentException('Block-specific transformers require CoreBlockTransformer. Extend that class when replacing the core transformer.');
+    }
+
+    $transformer->registerBlockTransformer($transformerClass);
+  }
+
+  /**
    * Opt-in, per-instance reuse for consumers such as REST blocks_data and SEO
    * that need the same transformed tree. Ordinary parsing remains uncached.
    * Post/term writes invalidate dependencies (including referenced patterns).
