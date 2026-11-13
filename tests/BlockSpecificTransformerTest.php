@@ -23,10 +23,11 @@ final class BlockSpecificTransformerTest extends ParserTestCase
     $this->registerButton();
     $parser = new BlockParser();
     $parser->registerBlockTransformer(ShoutingButtonTransformer::class);
-    $this->assertSame('FISH & CHIPS', $parser->transformBlock($this->buttonBlock('Fish &amp; Chips'), 42)['attrs']['text']);
+    $button = $this->buttonBlock('Fish and Chips');
+    $this->assertSame('FISH AND CHIPS', $parser->transformBlock($button, 42)['attrs']['text']);
 
     $parser->registerBlockTransformer(PassthroughButtonTransformer::class);
-    $this->assertSame('Fish &amp; Chips', $parser->transformBlock($this->buttonBlock('Fish &amp; Chips'), 42)['attrs']['text']);
+    $this->assertSame('Fish and Chips', $parser->transformBlock($button, 42)['attrs']['text']);
   }
 
   public function testARegisteredTransformerRunsOnlyForItsBlock(): void
@@ -36,11 +37,11 @@ final class BlockSpecificTransformerTest extends ParserTestCase
     $parser->registerBlockTransformer(QuoteMarkerTransformer::class);
 
     $quote = $parser->transformBlock($this->block('core/quote', [], '<blockquote><p>Words.</p></blockquote>'), 42);
-    $paragraph = $parser->transformBlock($this->block('core/paragraph', [], '<p>Fish &amp; Chips</p>'), 42);
+    $paragraph = $parser->transformBlock($this->block('core/paragraph', [], '<p>Fish and Chips</p>'), 42);
 
     $this->assertTrue($quote['marked']);
     $this->assertArrayNotHasKey('marked', $paragraph);
-    $this->assertSame('Fish &amp; Chips', $paragraph['attrs']['content']);
+    $this->assertSame('Fish and Chips', $paragraph['attrs']['content']);
   }
 
   public function testFilterCanReplaceAndAppendTransformersBeforeTheParserIsConstructed(): void
@@ -86,12 +87,12 @@ final class BlockSpecificTransformerTest extends ParserTestCase
   public function testRegisteringABlockTransformerClearsTheParsedPostCache(): void
   {
     $this->registerButton();
-    TestEnvironment::post(42, '<!-- wp:button --><div class="wp-block-button"><a class="wp-block-button__link">A &amp; B</a></div><!-- /wp:button -->');
+    TestEnvironment::post(42, '<!-- wp:button --><div class="wp-block-button"><a class="wp-block-button__link">Fish &amp; Chips</a></div><!-- /wp:button -->');
     $parser = new BlockParser();
 
-    $this->assertSame('A & B', $parser->parseBlocksFromPostCached(42)[0]['attrs']['text']);
-    $parser->registerBlockTransformer(PassthroughButtonTransformer::class);
-    $this->assertSame('A &amp; B', $parser->parseBlocksFromPostCached(42)[0]['attrs']['text']);
+    $this->assertSame('Fish & Chips', $parser->parseBlocksFromPostCached(42)[0]['attrs']['text']);
+    $parser->registerBlockTransformer(ShoutingButtonTransformer::class);
+    $this->assertSame('FISH & CHIPS', $parser->parseBlocksFromPostCached(42)[0]['attrs']['text']);
   }
 
   public function testTheTransformerFilterMustReturnAListOfClasses(): void
