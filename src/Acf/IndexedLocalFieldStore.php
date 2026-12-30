@@ -39,7 +39,13 @@ final class IndexedLocalFieldStore extends \ACF_Data
       $this->children = [];
       $this->indexable = true;
       foreach ($this->data as $key => $field) {
-        if (!is_array($field)) {
+        if (!is_array($field) || \ReflectionReference::fromArrayElement($this->data, $key) !== null) {
+          $this->indexable = false;
+          break;
+        }
+        if (!array_key_exists('parent', $field)) continue;
+        // A reference can change the snapshot without changing array equality.
+        if (\ReflectionReference::fromArrayElement($field, 'parent') !== null) {
           $this->indexable = false;
           break;
         }
