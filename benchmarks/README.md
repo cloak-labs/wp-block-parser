@@ -129,3 +129,11 @@ Inspect changed payloads directly. Avoiding discarded renders can change
 WordPress's generated `wp-container-…-is-layout-N` class counters in later
 `content.rendered` fields. Check that differences are limited to those counters
 and that all structured block values and content remain intact.
+
+## Scoped ACF definitions
+
+Run `php benchmarks/field-projection.php` after `composer install`. The fixture
+selects one layout in a store of forty groups with four fields each. It checks
+the selection and reports median time per scope and the extra PHP memory in
+use inside the callback. The latter measures the live field view. Use a
+separate HTTP benchmark to measure the whole request's time and peak memory.
