@@ -479,9 +479,42 @@ An integration can import that block's schema here while retaining its complete
 metadata and callback catalog. Native WordPress rendering must have its own schema
 loader, for example on `render_block_data`; it does not pass through this parser hook.
 
+By default, the parser reads the block’s field definitions after formatting values.
+Return true from `cloakwp/block_parser/preload_field_definitions`
+(`bool $enabled, WP_Block $block, ?int $postId`) to read them first. ACF can then
+resolve individual field keys from its cache. The parser reads the group once
+inside the block’s value-aware scope and passes those definitions to
+`cloakwp/block/data`. Leave this off if a formatting callback changes the schema.
+
+### Skip an inactive presentation group
+
+An image block might have grid settings, carousel settings and a mixed layout that uses both. To skip a group only for a pure carousel, mark the group with the exact saved choice that disables it. Use this only for presentation settings that no consumer needs when the group is inactive.
+
+```php
+Group::make('Grid options')
+  ->withSettings(['cloakwp_defer_when' => 'carousel'])
+  ->fields([Number::make('Columns')])
+  ->conditionalLogic([ConditionalLogic::where('layout', '!=', 'carousel')]);
+```
+
+Opt the parser into that behavior for the relevant reads. This example assumes the block uses the value-aware scope described above and the layout selector comes before the group.
+
+```php
+add_filter('cloakwp/block_parser/defer_presentation_groups',
+  static fn(bool $enabled, WP_Block $block, ?int $postId): bool => $enabled || (
+    $block->name === 'acf/images' && wp_is_serving_rest_request()
+    && ($_SERVER['REQUEST_METHOD'] ?? '') === 'GET'
+    && $postId && get_post_type($postId) === 'page'
+  ), 10, 3);
+```
+
+The parser checks a single `==` or `!=` condition against the already loaded radio, button group or single select in the same field group. The saved name, field key and choice must agree. Missing values, saved group data or child references, compound rules and unfamiliar field loaders keep the full definition. Normal ACF reads, including the editor, retain the complete tree.
+
+For eligible reads, `cloakwp/block/data` receives the wrapper with empty `sub_fields`. The parser skips child loading and its callbacks. Leave groups containing required query, link or other schema metadata unmarked. A late `__return_false` on `cloakwp/block_parser/defer_presentation_groups` disables this optimization independently of InnerBlocks.
+
 The real-ACF integration check registers request-only fixtures without saving
 content. It covers empty groups, populated fields after empty ones, mixed repeater
-rows, omitted Query defaults, cache restoration, and editor controls:
+rows, omitted Query defaults, grid and carousel choices, field filters, cache restoration and editor controls.
 
 ```sh
 docker exec pillar-wordpress wp --allow-root eval-file \

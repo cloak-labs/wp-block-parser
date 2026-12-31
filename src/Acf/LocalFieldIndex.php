@@ -4,6 +4,11 @@ declare(strict_types=1);
 
 namespace CloakWP\BlockParser\Acf;
 
+use CloakWP\AcfPerformance\Core\Compatibility;
+use CloakWP\AcfPerformance\Core\IndexedAcfFieldStore;
+use CloakWP\AcfPerformance\Feature;
+use CloakWP\AcfPerformance\Performance;
+
 /** @internal */
 final class LocalFieldIndex
 {
@@ -24,8 +29,17 @@ final class LocalFieldIndex
       return $callback();
     }
 
+    // Respect the optional plugin's compatibility policy and feature switch.
+    $shared = class_exists(Compatibility::class);
+    if ($shared && (!Compatibility::installed() || !Compatibility::store($store)
+      || !Performance::enabled(Feature::FieldIndex) || !apply_filters('cloakwp/acf/index_fields', true))) {
+      return $callback();
+    }
+
     self::$stores ??= new \WeakMap();
-    $indexed = self::$stores[$store] ??= new IndexedLocalFieldStore($store);
+    $indexed = self::$stores[$store] ??= $shared
+      ? new IndexedAcfFieldStore($store)
+      : new IndexedLocalFieldStore($store);
     $GLOBALS['acf_stores']['local-fields'] = $indexed;
     try {
       return $callback();

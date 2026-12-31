@@ -167,6 +167,27 @@ final class ValueAwareFieldLoadingTest extends ParserTestCase
     $this->assertSame($layouts, $original->data['field_parent']['sub_fields'][0]['layouts']);
   }
 
+  public function testNestedProjectionsKeepSiblingKeysAndIsolateLaterWrites(): void
+  {
+    $child = ['key' => 'field_nested', 'cloakwp_inner_blocks' => true, 'cloakwp_lazy_layouts' => true,
+      'layouts' => [['name' => 'one'], ['name' => 'two']]];
+    $tree = ['field_parent' => ['layouts' => [
+      'section' => ['sub_fields' => ['text' => ['label' => 'Title'], 'nested' => $child]],
+    ]]];
+    $original = $GLOBALS['acf_stores']['fields'];
+    $original->data = $tree;
+    foreach ([['two'], [], ['one', 'two']] as $names) {
+      ValueAwareFieldLoading::run(['nested' => $names, '_nested' => 'field_nested'], function () use ($names) {
+        $view = $GLOBALS['acf_stores']['fields'];
+        $siblings = &$view->data['field_parent']['layouts']['section']['sub_fields'];
+        $this->assertSame(['text', 'nested'], array_keys($siblings));
+        $this->assertSame($names, array_column($siblings['nested']['layouts'], 'name'));
+        $siblings['text']['label'] = 'Changed';
+      });
+      $this->assertSame($tree, $original->data);
+    }
+  }
+
   public function testSiteSwitchesDoNotRestoreThePreviousSitesCachedFields(): void
   {
     $original = $GLOBALS['acf_stores']['fields'];

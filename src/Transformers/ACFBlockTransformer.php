@@ -31,7 +31,8 @@ class ACFBlockTransformer extends AbstractBlockTransformer
     do_action('cloakwp/block_parser/load_block_fields', $block->name, $block, $postId);
     return LocalFieldIndex::run(fn() => ValueAwareFieldLoading::run(
       $block->attributes['data'] ?? [],
-      fn() => $this->transformWithFieldIndex($block, $postId)
+      fn() => $this->transformWithFieldIndex($block, $postId),
+      (bool) apply_filters('cloakwp/block_parser/defer_presentation_groups', false, $block, $postId)
     ));
   }
 
@@ -40,6 +41,11 @@ class ACFBlockTransformer extends AbstractBlockTransformer
     $acfStart = Profiler::isEnabled() ? microtime(true) : null;
 
     $attrs = $block->attributes;
+    // Stay inside the current block's value-aware scope. Integrations can warm
+    // ACF's field store here without expanding layouts the block never uses.
+    $definitions = apply_filters('cloakwp/block_parser/preload_field_definitions', false, $block, $postId)
+      ? $this->getBlockFieldDefinitions($block)
+      : null;
     $acfFields = $this->transformFields($attrs['data'] ?? [], $block);
 
     $this->removeUnwantedAttributes($attrs);
@@ -51,7 +57,7 @@ class ACFBlockTransformer extends AbstractBlockTransformer
 
     $result = BlockDataFilters::apply(
       $result,
-      $this->getBlockFieldDefinitions($block),
+      $definitions ?? $this->getBlockFieldDefinitions($block),
       $block,
       $postId
     );
@@ -67,7 +73,8 @@ class ACFBlockTransformer extends AbstractBlockTransformer
    * All ACF field definitions registered on this block, including empty fields
    * that Gutenberg omitted from the saved attributes (so consumers can still
    * discover marked groups such as Query). Value-aware loading leaves unused
-   * InnerBlocks layouts empty within this transformation.
+   * InnerBlocks layouts empty. Opted-in presentation groups can also omit
+   * their children when the saved choice explicitly disables the group.
    *
    * @return list<array<string, mixed>>
    */

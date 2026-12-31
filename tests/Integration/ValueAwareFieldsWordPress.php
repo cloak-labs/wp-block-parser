@@ -7,7 +7,8 @@ use CloakWP\ACF\{Block, BlockRegistry};
 use CloakWP\ACF\Fields\{InnerBlocks, Query};
 use CloakWP\BlockParser\Transformers\ACFBlockTransformer;
 use CloakWP\BlockParser\Acf\ValueAwareFieldLoading;
-use Extended\ACF\Fields\{Group, Number, Repeater, Text};
+use Extended\ACF\ConditionalLogic;
+use Extended\ACF\Fields\{Group, Number, RadioButton, Repeater, Text};
 use Extended\ACF\Location;
 
 if (!function_exists('acf_get_field')) {
@@ -163,5 +164,52 @@ ob_start();
 acf_render_field_wrap($complete['sub_fields'][1]);
 $html = ob_get_clean();
 $same(true, str_contains($html, 'data-layout="acf/value-aware-child"'), 'Editor layout choice disappeared');
+
+// Exercise both branches on the same field keys in a real WordPress request.
+$view = register_extended_field_group([
+  'title' => 'Presentation fixture', 'key' => 'presentation_fixture',
+  'location' => [Location::where('block', 'acf/presentation-fixture')],
+  'fields' => [
+    RadioButton::make('Layout')->choices(['grid' => 'Grid', 'carousel' => 'Carousel', 'grid_carousel' => 'Both']),
+    Group::make('Grid settings')->withSettings(['cloakwp_defer_when' => 'carousel'])
+      ->fields([Number::make('Gap')])->conditionalLogic([ConditionalLogic::where('layout', '!=', 'carousel')]),
+    Group::make('Carousel settings')->withSettings(['cloakwp_defer_when' => 'grid'])
+      ->fields([Text::make('Label')])->conditionalLogic([ConditionalLogic::where('layout', '!=', 'grid')]),
+    Group::make('Metadata')->fields([Text::make('Description')]),
+  ],
+]);
+[$selector, $gridOptions, $carouselOptions] = $view['fields'];
+register_block_type('acf/presentation-fixture', ['attributes' => ['data' => ['type' => 'object']]]);
+add_filter('cloakwp/block_parser/preload_field_definitions', '__return_true');
+add_filter('cloakwp/block_parser/defer_presentation_groups', '__return_true');
+$present = static function (string $choice, array $extra = []) use ($selector, &$definitions): array {
+  $data = $extra + ['layout' => $choice, '_layout' => $selector['key']];
+  (new ACFBlockTransformer())->transform(new WP_Block([
+    'blockName' => 'acf/presentation-fixture', 'attrs' => ['data' => $data], 'innerBlocks' => [],
+    'innerHTML' => '', 'innerContent' => [],
+  ]), 3);
+  return array_map(static fn($field) => count($field['sub_fields'] ?? []), $definitions);
+};
+
+$before = acf_get_store('fields')->get();
+$same([0, 0, 1, 1], $present('carousel'), 'Only grid children should be absent');
+$same([0, 1, 1, 1], $present('grid_carousel'), 'A mixed layout needs both groups');
+$same([0, 1, 0, 1], $present('grid'), 'Only carousel children should be absent');
+$same([0, 1, 1, 1], $present('carousel', ['grid_settings_gap' => 0,
+  '_grid_settings_gap' => $gridOptions['sub_fields'][0]['key']]), 'A flattened zero must keep the group');
+$same($before, acf_get_store('fields')->get(), 'Presentation groups leaked into the normal cache');
+
+$mutate = static function ($field) {
+  $field['label'] = 'Filtered gap';
+  return $field;
+};
+$childHook = 'acf/load_field/key=' . $gridOptions['sub_fields'][0]['key'];
+add_filter($childHook, $mutate);
+$same([0, 1, 1, 1], $present('carousel'), 'Custom child filter needs the full definition');
+$same('Filtered gap', $definitions[1]['sub_fields'][0]['label'], 'Custom child filter did not run');
+remove_filter($childHook, $mutate);
+$same([0, 0, 1, 1], $present('carousel'), 'Removing the filter should resume selective loading');
+$same(1, count(acf_get_field($gridOptions['key'])['sub_fields']), 'Editor lost grid children');
+$same(1, count(acf_get_field($carouselOptions['key'])['sub_fields']), 'Editor lost carousel children');
 
 echo "Value-aware fields WordPress: $checks checks passed.\n";

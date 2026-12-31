@@ -14,6 +14,7 @@
     }
   },
   "require-dev": {
+    "franzl/studio": "^0.16",
     "phpunit/phpunit": "^11.0 || ^12.0",
     "roots/wordpress-no-content": "^6.7",
     "tburry/pquery": "^1.1"
@@ -27,7 +28,6 @@
     "php": ">=8.4",
     "cloakwp/hook-modifiers": "dev-main",
     "composer/installers": "^2.2",
-    "franzl/studio": "*",
     "ext-dom": "*"
   },
   "config": {
