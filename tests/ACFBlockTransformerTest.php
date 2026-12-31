@@ -36,6 +36,40 @@ final class ACFBlockTransformerTest extends ParserTestCase
     return (new ACFBlockTransformer())->transform($this->wpBlock('acf/hero', ['data' => $data] + $attrs), 42);
   }
 
+  public function testDefinitionPreloadingIsOptInAndReadsTheGroupOnlyOncePerBlock(): void
+  {
+    $transformer = new class extends ACFBlockTransformer {
+      public array $events = [];
+
+      protected function getBlockFieldDefinitions(WP_Block $block): array
+      {
+        $this->events[] = 'definitions';
+        return parent::getBlockFieldDefinitions($block);
+      }
+
+      protected function transformFields(array $fields, WP_Block $block): array
+      {
+        $this->events[] = 'values';
+        return parent::transformFields($fields, $block);
+      }
+    };
+
+    $this->field('title');
+    $block = $this->wpBlock('acf/hero', ['data' => ['title' => 'Example', '_title' => 'field_title']]);
+    $expected = $transformer->transform($block, 42);
+    $this->assertSame(['values', 'definitions'], $transformer->events);
+
+    add_filter('cloakwp/block_parser/preload_field_definitions',
+      static fn(bool $enabled, WP_Block $source, ?int $id) => $enabled || ($source === $block && $id === 42), 10, 3);
+    $transformer->events = [];
+    $this->assertSame($expected, $transformer->transform($block, 42));
+    $this->assertSame(['definitions', 'values'], $transformer->events);
+    $transformer->events = [];
+    $this->assertSame($expected, $transformer->transform($block, null));
+    $this->assertSame(['values', 'definitions'], $transformer->events);
+    $this->assertCount(3, TestEnvironment::$acfBlockRequests);
+  }
+
   public function testFormatsFieldValuesAndRemovesAcfEditorMetadataFromAttributes(): void
   {
     $this->field('title');

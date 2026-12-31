@@ -40,6 +40,11 @@ class ACFBlockTransformer extends AbstractBlockTransformer
     $acfStart = Profiler::isEnabled() ? microtime(true) : null;
 
     $attrs = $block->attributes;
+    // Stay inside the current block's value-aware scope. Integrations can warm
+    // ACF's field store here without expanding layouts the block never uses.
+    $definitions = apply_filters('cloakwp/block_parser/preload_field_definitions', false, $block, $postId)
+      ? $this->getBlockFieldDefinitions($block)
+      : null;
     $acfFields = $this->transformFields($attrs['data'] ?? [], $block);
 
     $this->removeUnwantedAttributes($attrs);
@@ -51,7 +56,7 @@ class ACFBlockTransformer extends AbstractBlockTransformer
 
     $result = BlockDataFilters::apply(
       $result,
-      $this->getBlockFieldDefinitions($block),
+      $definitions ?? $this->getBlockFieldDefinitions($block),
       $block,
       $postId
     );

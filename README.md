@@ -479,6 +479,13 @@ An integration can import that block's schema here while retaining its complete
 metadata and callback catalog. Native WordPress rendering must have its own schema
 loader, for example on `render_block_data`; it does not pass through this parser hook.
 
+By default, the parser reads the block’s field definitions after formatting values.
+Return true from `cloakwp/block_parser/preload_field_definitions`
+(`bool $enabled, WP_Block $block, ?int $postId`) to read them first. ACF can then
+resolve individual field keys from its cache. The parser reads the group once
+inside the block’s value-aware scope and passes those definitions to
+`cloakwp/block/data`. Leave this off if a formatting callback changes the schema.
+
 The real-ACF integration check registers request-only fixtures without saving
 content. It covers empty groups, populated fields after empty ones, mixed repeater
 rows, omitted Query defaults, cache restoration, and editor controls:
