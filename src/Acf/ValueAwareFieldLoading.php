@@ -44,11 +44,7 @@ final class ValueAwareFieldLoading
     }
     // A normal ACF read may already have cached complete parent definitions.
     // Project those into this value's view without changing the original cache.
-    foreach ($scopedStore->data as $key => $field) {
-      if (is_array($field)) {
-        $scopedStore->data[$key] = self::projectField($field);
-      }
-    }
+    $scopedStore->data = self::projectFields($scopedStore->data);
     $GLOBALS['acf_stores']['fields'] = $scopedStore;
     try {
       return $callback();
@@ -84,25 +80,40 @@ final class ValueAwareFieldLoading
     return $used === null ? $required : ($required === null ? $used : array_values(array_intersect($required, $used)));
   }
 
-  private static function projectField(array $field): array
+  /** Share unmodified arrays with the complete cache via PHP's copy-on-write. */
+  private static function projectFields(array $fields): array
   {
-    if (!empty($field['cloakwp_inner_blocks']) && !empty($field['cloakwp_lazy_layouts'])) {
-      $required = self::requiredLayouts(null, $field);
-      if (!self::shouldLoadLayouts(true, $field)) {
-        $field['layouts'] = [];
-      } elseif ($required !== null) {
-        $field['layouts'] = array_values(array_filter($field['layouts'] ?? [],
-          static fn(array $layout): bool => in_array($layout['name'], $required, true)));
+    foreach ($fields as $key => $field) {
+      if (!is_array($field) || (empty($field['layouts']) && empty($field['sub_fields'])
+        && empty($field['cloakwp_lazy_layouts']))) {
+        continue;
       }
-    }
-    foreach (['sub_fields', 'layouts'] as $children) {
-      foreach ($field[$children] ?? [] as $key => $child) {
-        if (is_array($child)) {
-          $field[$children][$key] = self::projectField($child);
+      if (!empty($field['cloakwp_inner_blocks']) && !empty($field['cloakwp_lazy_layouts'])) {
+        if (!self::shouldLoadLayouts(true, $field)) {
+          if (($field['layouts'] ?? null) !== []) {
+            $field['layouts'] = [];
+          }
+        } elseif (($required = self::requiredLayouts(null, $field)) !== null) {
+          $layouts = array_values(array_filter($field['layouts'] ?? [],
+            static fn(array $layout): bool => in_array($layout['name'], $required, true)));
+          if ($layouts !== ($field['layouts'] ?? null)) {
+            $field['layouts'] = $layouts;
+          }
         }
       }
+      foreach (['sub_fields', 'layouts'] as $children) {
+        if (!empty($field[$children]) && is_array($field[$children])) {
+          $view = self::projectFields($field[$children]);
+          if ($view !== $field[$children]) {
+            $field[$children] = $view;
+          }
+        }
+      }
+      if ($field !== $fields[$key]) {
+        $fields[$key] = $field;
+      }
     }
-    return $field;
+    return $fields;
   }
 
   private static function collectValues(array $data): void
