@@ -13,7 +13,7 @@ final class ValueAwareFieldLoading
   private static ?object $baseStore = null;
   private static int $baseSiteId = 0;
 
-  public static function run(array $data, callable $callback): mixed
+  public static function run(array $data, callable $callback, bool $deferPresentation = false): mixed
   {
     $store = $GLOBALS['acf_stores']['fields'] ?? null;
     if (!class_exists('ACF_Data', false) || !is_object($store)
@@ -47,7 +47,9 @@ final class ValueAwareFieldLoading
     $scopedStore->data = self::projectFields($scopedStore->data);
     $GLOBALS['acf_stores']['fields'] = $scopedStore;
     try {
-      return $callback();
+      return $deferPresentation
+        ? PresentationGroups::run($scopedStore, $data, $callback)
+        : $callback();
     } finally {
       if (($GLOBALS['acf_stores']['fields'] ?? null) === $scopedStore) {
         if (get_current_blog_id() !== $siteId) {
