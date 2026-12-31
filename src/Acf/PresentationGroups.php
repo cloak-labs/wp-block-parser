@@ -21,9 +21,7 @@ final class PresentationGroups
     $native = [$group, 'load_field'];
     if (!is_object($group) || get_class($group) !== 'acf_field__group'
       || has_filter(self::HOOK, $native) !== 10
-      || count($GLOBALS['wp_filter'][self::HOOK]->callbacks) !== 1
-      || count($GLOBALS['wp_filter'][self::HOOK]->callbacks[10]) !== 1
-      || !self::standardLoaders()
+      || !self::singleGroupLoader()
     ) {
       return $callback();
     }
@@ -35,6 +33,7 @@ final class PresentationGroups
     $load = static function (array $field) use ($native, $store, $data, $site): array {
       if (!isset($field['cloakwp_defer_when']) || ($GLOBALS['acf_stores']['fields'] ?? null) !== $store
         || get_current_blog_id() !== $site || !self::inactive($field, $store->data, $data)
+        || !self::standardLoaders()
       ) {
         return $native($field);
       }
@@ -59,6 +58,7 @@ final class PresentationGroups
     $parent = $field['parent'] ?? null;
     $logic = $field['conditional_logic'] ?? null;
     if (!is_string($choice) || $choice === '' || !is_string($name) || $name === ''
+      || !is_string($field['key'] ?? null) || !str_starts_with($field['key'], 'field_')
       || !is_string($parent) || !str_starts_with($parent, 'group_')
       || ($field['type'] ?? null) !== 'group' || ($field['ID'] ?? null) !== 0
       || !empty($field['conditions']) || !empty($field['sub_fields'])
@@ -73,7 +73,7 @@ final class PresentationGroups
     $rule = $logic[0][0] ?? [];
     $key = $rule['field'] ?? null;
     $expected = $rule['value'] ?? null;
-    $selector = is_string($key) ? ($loaded[$key] ?? null) : null;
+    $selector = is_string($key) && str_starts_with($key, 'field_') ? ($loaded[$key] ?? null) : null;
     $input = $selector['name'] ?? null;
     if (!is_string($input) || $input === '' || ($selector['parent'] ?? null) !== $parent
       || ($selector['key'] ?? null) !== $key || ($data['_' . $input] ?? null) !== $key
@@ -99,11 +99,21 @@ final class PresentationGroups
     return true;
   }
 
-  /** A custom field or list callback might depend on the entire subtree. */
+  private static function singleGroupLoader(): bool
+  {
+    $priorities = $GLOBALS['wp_filter'][self::HOOK]->callbacks ?? [];
+    return count($priorities) === 1 && count($priorities[10] ?? []) === 1;
+  }
+
+  /** Check at the point of expansion, after integrations have run their preload hooks. */
   private static function standardLoaders(): bool
   {
-    $hooks = preg_grep('~^acf/(?:load_fields?|get_fields|validate_field)(?:/|$)~', array_keys($GLOBALS['wp_filter']));
+    // This scope's decorator must still be the only group loader.
+    if (!self::singleGroupLoader()) return false;
+    $hooks = preg_grep('~^acf/(?:load_fields?|get_fields|get_valid_field|validate_field|translate_field)(?:/|$)~',
+      array_keys($GLOBALS['wp_filter']));
     foreach ($hooks as $hook) {
+      if ($hook === self::HOOK) continue;
       foreach ($GLOBALS['wp_filter'][$hook]->callbacks as $callbacks) {
         foreach ($callbacks as $callback) {
           if (!self::standardLoader($hook, $callback['function'])) return false;
@@ -117,6 +127,9 @@ final class PresentationGroups
   {
     if ($hook === 'acf/load_field') {
       return $fn === '_acf_apply_hook_variations' || $fn === [Bootstrap::class, 'compileField'];
+    }
+    if ($hook === 'acf/get_valid_field' || $hook === 'acf/translate_field') {
+      return $fn === '_acf_apply_hook_variations';
     }
     if ($hook === 'acf/load_fields') return $fn === '_acf_apply_deprecated_hook';
     if ($hook === 'acf/get_fields') return $fn === [acf_get_field_type('clone'), 'acf_get_fields'];
@@ -132,7 +145,7 @@ final class PresentationGroups
     }
     // Name/key callbacks, custom field filters and unknown variations need the full tree.
     if (!is_array($fn) || !is_object($fn[0])
-      || !preg_match('~^acf/(load_field|validate_field)/type=(.+)$~D', $hook, $match)
+      || !preg_match('~^acf/(load_field|validate_field|translate_field)/type=(.+)$~D', $hook, $match)
     ) return false;
     if ($match[1] === 'validate_field' && get_class($fn[0]) === 'ACF_Compatibility') {
       return str_starts_with($fn[1], 'validate_');

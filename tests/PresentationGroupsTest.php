@@ -70,7 +70,7 @@ final class PresentationGroupsTest extends ParserTestCase
       $this->assertSame(self::CHILDREN, $this->load($extra + self::DATA)['sub_fields']);
     }
     foreach ([
-      ['cloakwp_defer_when' => null], ['default_value' => ['gap' => 2]], ['parent' => 'field_rows'],
+      ['cloakwp_defer_when' => null], ['default_value' => ['gap' => 2]], ['parent' => 'field_rows'], ['key' => null],
       ['ID' => 123], ['type' => 'repeater'], ['conditions' => ['custom']], ['sub_fields' => self::CHILDREN],
       ['conditional_logic' => []], ['conditional_logic' => [[[], []]]],
       ['conditional_logic' => [...self::GROUP['conditional_logic'], []]],
@@ -115,13 +115,27 @@ final class PresentationGroupsTest extends ParserTestCase
   public function testChildAndGlobalFiltersKeepTheNativeSubtree(): void
   {
     foreach (['acf/load_field/key=field_gap', 'acf/load_field/name=gap', 'acf/load_field/type=number',
-      'acf/load_field', 'acf/get_fields', 'acf/validate_field', 'acf/validate_field/type=group'] as $hook) {
+      'acf/load_field', 'acf/get_fields', 'acf/validate_field', 'acf/validate_field/type=group',
+      'acf/get_valid_field', 'acf/get_valid_field/type=number', 'acf/translate_field', 'acf/translate_field/type=number'] as $hook) {
       $filter = static fn($field) => $field;
       add_filter($hook, $filter);
       $this->assertSame(self::CHILDREN, $this->load()['sub_fields'], $hook);
       remove_filter($hook, $filter);
     }
     $this->assertSame([], $this->load()['sub_fields']);
+  }
+
+  public function testFiltersRegisteredDuringPreloadingStillSeeTheCompleteGroup(): void
+  {
+    ValueAwareFieldLoading::run(self::DATA, function () {
+      foreach (['acf/load_field/key=field_gap', self::HOOK] as $hook) {
+        $filter = static fn($field) => $field;
+        add_filter($hook, $filter, 11);
+        $this->assertSame(self::CHILDREN, apply_filters(self::HOOK, self::GROUP)['sub_fields']);
+        remove_filter($hook, $filter, 11);
+        $this->assertSame([], apply_filters(self::HOOK, self::GROUP)['sub_fields']);
+      }
+    }, true);
   }
 
   public function testNestedReadsSiteChangesAndExceptionsDoNotLeakTheViewOrHook(): void
