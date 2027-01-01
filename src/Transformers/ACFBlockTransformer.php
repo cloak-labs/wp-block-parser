@@ -127,16 +127,18 @@ class ACFBlockTransformer extends AbstractBlockTransformer
     
     // ===== SECOND LOOP 
     // This loop retrieves the field objects for all fields in the block that actually have values.
+    $parents = null;
     foreach ($nameKeyPairs as $fieldName => $fieldKey) {
       $fieldValue = $nameValuePairs[$fieldName] ?? null;
 
       // Gutenberg stores group subfields as `{parent}_{child}` with an empty parent
       // value (""). Skip only true leaf empties — not group parents with children.
-      if ($this->isEmptyFieldValue($fieldValue)
-        && !GutenbergGroupNesting::hasFlattenedChildren($fieldName, array_keys($nameValuePairs))
-      ) {
-        $allBlockFieldKeys[$fieldKey] = true;
-        continue;
+      if ($this->isEmptyFieldValue($fieldValue)) {
+        $parents ??= GutenbergGroupNesting::flattenedParents($nameValuePairs, $nameKeyPairs);
+        if (!isset($parents[$fieldName])) {
+          $allBlockFieldKeys[$fieldKey] = true;
+          continue;
+        }
       }
 
       // Definition only: acf_get_field($fieldKey) avoids load_value/format_value. Profiler times this as "definitions".
