@@ -111,19 +111,23 @@ final class PresentationGroups
     return count($priorities) === 1 && count($priorities[10] ?? []) === 1;
   }
 
-  /** Check at the point of expansion, after integrations have run their preload hooks. */
-  public static function standardLoaders(): bool
+  /** Skipping a whole subtree requires checking every loader, since we don't know the child types. */
+  private static function standardLoaders(): bool
   {
-    // This scope's decorator must still be the only group loader.
     if (!self::singleGroupLoader()) return false;
     $hooks = preg_grep('~^acf/(?:load_fields?|get_fields|get_valid_field|validate_field|translate_field)(?:/|$)~',
       array_keys($GLOBALS['wp_filter']));
     foreach ($hooks as $hook) {
-      if ($hook === self::HOOK) continue;
-      foreach ($GLOBALS['wp_filter'][$hook]->callbacks as $callbacks) {
-        foreach ($callbacks as $callback) {
-          if (!self::standardLoader($hook, $callback['function'])) return false;
-        }
+      if ($hook !== self::HOOK && !self::standardCallbacks($hook, $GLOBALS['wp_filter'][$hook]->callbacks)) return false;
+    }
+    return true;
+  }
+
+  public static function standardCallbacks(string $hook, array $priorities): bool
+  {
+    foreach ($priorities as $callbacks) {
+      foreach ($callbacks as $callback) {
+        if (!self::standardLoader($hook, $callback['function'])) return false;
       }
     }
     return true;

@@ -503,9 +503,11 @@ add_filter('cloakwp/block_parser/reuse_group_fields',
 The first expansion runs through ACF. Within the same transformer and site,
 later blocks can reuse an unchanged group's direct children in their own
 temporary field store. This requires the local field index and value-aware
-loading. Eligible controls are tabs, accordions, text, numbers, radio buttons,
-button groups and true/false fields. Changes to child order, settings, field
-type defaults or relevant callbacks trigger a fresh read.
+loading. Eligible controls are tabs, accordions, text, numbers, select fields,
+radio buttons, button groups and true/false fields. Changes to child order,
+settings, field type defaults or relevant callbacks trigger a fresh read.
+For example, a custom select loader keeps groups with selects on the native
+path. A group containing only numeric controls can still reuse its definitions.
 
 Nested groups, repeaters, clones, dynamic choices, translated definitions and
 custom field loaders keep ACF's normal loading path. A nested group can still

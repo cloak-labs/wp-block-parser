@@ -13,13 +13,14 @@ final class GroupFieldCache
     'tab' => 'acf_field_tab',
     'text' => 'acf_field_text',
     'number' => 'acf_field_number',
+    'select' => 'acf_field_select',
     'button_group' => 'acf_field_button_group',
     'radio' => 'acf_field_radio',
     'true_false' => 'acf_field_true_false',
     'accordion' => 'acf_field__accordion',
   ];
 
-  /** @var array<int, array<string, array{raw: array, children: list<array>, hooks: array}>> */
+  /** @var array<int, array<string, array{raw: array, children: list<array>, hooks: array, types: array}>> */
   private array $entries = [];
 
   public function load(array $field, \ACF_Data $store, int $site, callable $native): array
@@ -43,7 +44,7 @@ final class GroupFieldCache
 
     $hooks = self::controlHooks($types);
     $entry = $this->entries[$site][$key] ?? null;
-    if ($entry && $entry['raw'] === $raw && $entry['hooks'] === $hooks) {
+    if ($entry && $entry['raw'] === $raw && $entry['hooks'] === $hooks && $entry['types'] === $types) {
       // Match acf_get_field's writes in order, including duplicate names and tab aliases.
       foreach ($entry['children'] as $child) {
         $store->set($child['key'], $child);
@@ -53,13 +54,15 @@ final class GroupFieldCache
       return $field;
     }
 
-    if (!PresentationGroups::standardLoaders()) {
-      return $native($field);
+    foreach ($hooks as $hook => $priorities) {
+      if (!PresentationGroups::standardCallbacks($hook, $priorities)) {
+        return $native($field);
+      }
     }
     $field = $native($field);
     $children = $field['sub_fields'] ?? [];
     if (array_column($children, 'key') === array_keys($raw) && self::plainData($raw) && self::plainData($children)) {
-      $this->entries[$site][$key] = compact('raw', 'children', 'hooks');
+      $this->entries[$site][$key] = compact('raw', 'children', 'hooks', 'types');
     }
     return $field;
   }
@@ -101,13 +104,15 @@ final class GroupFieldCache
   private static function controlHooks(array $types): array
   {
     global $wp_filter;
-    $hooks = [$types];
+    // All control types run the global hooks. Only load_field also varies
+    // by name and key, both of which controlTypes() has already ruled out.
+    $hooks = [];
     foreach (['load_fields', 'get_fields', 'load_field', 'get_valid_field', 'validate_field', 'translate_field'] as $hook) {
-      $hooks[] = $wp_filter["acf/$hook"]->callbacks ?? [];
+      $hooks["acf/$hook"] = $wp_filter["acf/$hook"]->callbacks ?? [];
     }
     foreach (array_keys($types) as $type) {
       foreach (['load_field', 'get_valid_field', 'validate_field', 'translate_field'] as $hook) {
-        $hooks[] = $wp_filter["acf/$hook/type=$type"]->callbacks ?? [];
+        $hooks["acf/$hook/type=$type"] = $wp_filter["acf/$hook/type=$type"]->callbacks ?? [];
       }
     }
     return $hooks;

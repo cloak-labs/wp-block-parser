@@ -100,6 +100,24 @@ final class GroupFieldCacheTest extends ParserTestCase
     $this->assertSame($before + 1, $this->loader->loads);
   }
 
+  public function testUnrelatedHooksDoNotDisableReuseButMatchingHooksStillRun(): void
+  {
+    $mutate = static fn($field) => ['label' => 'Custom'] + $field;
+    add_filter('acf/load_field/name=other', $mutate);
+    add_filter('acf/load_field/key=field_other', $mutate);
+    add_filter('acf/validate_field/type=select', $mutate);
+    $expected = $this->read();
+    $this->assertSame($expected, $this->read());
+    $this->assertSame(1, $this->loader->loads);
+
+    add_filter('acf/load_field/key=field_b', $mutate);
+    $this->assertSame('Custom', $this->read()[0][1]['label']);
+    $this->assertSame(2, $this->loader->loads);
+    remove_filter('acf/load_field/key=field_b', $mutate);
+    $this->assertSame($expected, $this->read());
+    $this->assertSame(2, $this->loader->loads);
+  }
+
   public function testFailedExpansionLeavesNoPartialEntry(): void
   {
     $before = $GLOBALS['acf_stores']['fields'];

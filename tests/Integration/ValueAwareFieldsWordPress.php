@@ -8,7 +8,7 @@ use CloakWP\ACF\Fields\{InnerBlocks, Query};
 use CloakWP\BlockParser\Transformers\ACFBlockTransformer;
 use CloakWP\BlockParser\Acf\ValueAwareFieldLoading;
 use Extended\ACF\ConditionalLogic;
-use Extended\ACF\Fields\{Group, Number, RadioButton, Repeater, Tab, Text};
+use Extended\ACF\Fields\{Group, Number, RadioButton, Repeater, Select, Tab, Text};
 use Extended\ACF\Location;
 
 if (!function_exists('acf_get_field')) {
@@ -219,22 +219,24 @@ $group = register_extended_field_group([
   'fields' => [
     Group::make('Options')->fields([
       Tab::make('First'), Number::make('Gap'), Tab::make('Second'), Text::make('Caption'),
+      Select::make('Size')->choices(['sm' => 'Small', 'lg' => 'Large']),
     ]),
   ],
 ])['fields'][0];
 register_block_type('acf/control-fixture', ['attributes' => ['data' => ['type' => 'object']]]);
-[, $gap, , $caption] = $group['sub_fields'];
+[, $gap, , $caption, $size] = $group['sub_fields'];
 $transformer = new ACFBlockTransformer();
 $aliases = [];
 add_filter('cloakwp/block/data', static function ($block) use (&$aliases) {
   $aliases = acf_get_store('fields')->aliases;
   return $block;
 });
-$controls = static function (int $value) use ($group, $gap, $caption, $transformer, &$definitions, &$aliases): array {
+$controls = static function (int $value) use ($group, $gap, $caption, $size, $transformer, &$definitions, &$aliases): array {
   $data = [
     'options' => '', '_options' => $group['key'],
     'options_gap' => (string) $value, '_options_gap' => $gap['key'],
     'options_caption' => "Label $value", '_options_caption' => $caption['key'],
+    'options_size' => $value ? 'lg' : 'sm', '_options_size' => $size['key'],
   ];
   $before = did_filter('acf/load_field');
   $block = $transformer->transform(new WP_Block([
@@ -251,8 +253,18 @@ add_filter('cloakwp/block_parser/reuse_group_fields', '__return_true');
 $same($expected, $controls(2), 'First expansion must be native');
 $hit = $controls(0);
 $same(array_slice($next, 0, 3), array_slice($hit, 0, 3), 'Warm definitions, zero, captions or aliases changed');
-$same($next[3] - 4, $hit[3], 'Expected four fewer field loads');
+$same($next[3] - 5, $hit[3], 'Expected five fewer field loads');
 $same('Label 0', $hit[1]['options']['caption'], 'Value from previous block was reused');
+$same('sm', $hit[1]['options']['size'], 'Select value from previous block was reused');
+
+$choiceFilter = static function ($field) {
+  $field['choices']['sm'] = 'Compact';
+  return $field;
+};
+add_filter('acf/load_field/type=select', $choiceFilter);
+$same('Compact', $controls(0)[0][0]['sub_fields'][4]['choices']['sm'], 'Late select choices were ignored');
+remove_filter('acf/load_field/type=select', $choiceFilter);
+$same($hit, $controls(0), 'A custom select loader affected the original choices');
 
 $hook = 'acf/load_field/key=' . $gap['key'];
 add_filter($hook, $mutate);
