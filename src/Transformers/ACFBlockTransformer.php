@@ -4,6 +4,7 @@ namespace CloakWP\BlockParser\Transformers;
 
 use WP_Block;
 use CloakWP\BlockParser\Acf\BlockDataFilters;
+use CloakWP\BlockParser\Acf\GroupFieldCache;
 use CloakWP\BlockParser\Acf\GutenbergGroupNesting;
 use CloakWP\BlockParser\Acf\LocalFieldIndex;
 use CloakWP\BlockParser\Acf\ValueAwareFieldLoading;
@@ -18,6 +19,7 @@ class ACFBlockTransformer extends AbstractBlockTransformer
 {
   /** @var string The type of block this transformer handles */
   protected static string $type = 'acf';
+  private ?GroupFieldCache $groupFields = null;
 
   /**
    * Transform an ACF block's data into a more use-able, structured form
@@ -32,7 +34,10 @@ class ACFBlockTransformer extends AbstractBlockTransformer
     return LocalFieldIndex::run(fn() => ValueAwareFieldLoading::run(
       $block->attributes['data'] ?? [],
       fn() => $this->transformWithFieldIndex($block, $postId),
-      (bool) apply_filters('cloakwp/block_parser/defer_presentation_groups', false, $block, $postId)
+      (bool) apply_filters('cloakwp/block_parser/defer_presentation_groups', false, $block, $postId),
+      apply_filters('cloakwp/block_parser/reuse_group_fields', false, $block, $postId)
+        ? ($this->groupFields ??= new GroupFieldCache())
+        : null
     ));
   }
 

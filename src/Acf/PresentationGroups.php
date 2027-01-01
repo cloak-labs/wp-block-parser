@@ -12,8 +12,13 @@ final class PresentationGroups
 {
   private const HOOK = 'acf/load_field/type=group';
 
-  public static function run(\ACF_Data $store, array $data, callable $callback): mixed
-  {
+  public static function run(
+    \ACF_Data $store,
+    array $data,
+    callable $callback,
+    bool $defer,
+    ?GroupFieldCache $groups
+  ): mixed {
     if (!function_exists('acf_get_field_type') || doing_filter(self::HOOK)) {
       return $callback();
     }
@@ -30,16 +35,17 @@ final class PresentationGroups
     // Decorate only the stock loader, at its original priority. ACF still
     // validates, filters, aliases and caches the wrapper in its usual order.
     $site = get_current_blog_id();
-    $load = static function (array $field) use ($native, $store, $data, $site): array {
-      if (!isset($field['cloakwp_defer_when']) || ($GLOBALS['acf_stores']['fields'] ?? null) !== $store
-        || get_current_blog_id() !== $site || !self::inactive($field, $store->data, $data)
-        || !self::standardLoaders()
-      ) {
+    $load = static function (array $field) use ($native, $store, $data, $site, $defer, $groups): array {
+      if (($GLOBALS['acf_stores']['fields'] ?? null) !== $store || get_current_blog_id() !== $site) {
         return $native($field);
       }
-
-      $field['sub_fields'] = apply_filters('acf/load_fields', [], $field);
-      return $field;
+      if ($defer && isset($field['cloakwp_defer_when']) && self::inactive($field, $store->data, $data)
+        && self::standardLoaders()
+      ) {
+        $field['sub_fields'] = apply_filters('acf/load_fields', [], $field);
+        return $field;
+      }
+      return $groups && self::singleGroupLoader() ? $groups->load($field, $store, $site, $native) : $native($field);
     };
     remove_filter(self::HOOK, $native, 10);
     add_filter(self::HOOK, $load, 10);
@@ -106,7 +112,7 @@ final class PresentationGroups
   }
 
   /** Check at the point of expansion, after integrations have run their preload hooks. */
-  private static function standardLoaders(): bool
+  public static function standardLoaders(): bool
   {
     // This scope's decorator must still be the only group loader.
     if (!self::singleGroupLoader()) return false;

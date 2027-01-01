@@ -486,6 +486,33 @@ resolve individual field keys from its cache. The parser reads the group once
 inside the block’s value-aware scope and passes those definitions to
 `cloakwp/block/data`. Leave this off if a formatting callback changes the schema.
 
+### Reuse ordinary controls across repeated blocks
+
+A grid can load the same tabs and numeric inputs for every image block in a
+collection. For read requests with stable PHP field definitions, opt in with
+`cloakwp/block_parser/reuse_group_fields` (`bool $enabled, WP_Block $block, ?int $postId`).
+
+```php
+add_filter('cloakwp/block_parser/reuse_group_fields',
+  static fn(bool $enabled, WP_Block $block): bool => $enabled || (
+    $block->name === 'acf/images' && wp_is_serving_rest_request()
+    && ($_SERVER['REQUEST_METHOD'] ?? '') === 'GET'
+  ), 10, 2);
+```
+
+The first expansion runs through ACF. Within the same transformer and site,
+later blocks can reuse an unchanged group's direct children in their own
+temporary field store. This requires the local field index and value-aware
+loading. Eligible controls are tabs, accordions, text, numbers, radio buttons,
+button groups and true/false fields. Changes to child order, settings, field
+type defaults or relevant callbacks trigger a fresh read.
+
+Nested groups, repeaters, clones, dynamic choices, translated definitions and
+custom field loaders keep ACF's normal loading path. A nested group can still
+reuse its own eligible children. Every block reads and formats its own values.
+The parser never copies these entries into ACF's regular field store. Leave
+reuse disabled if your integration depends on per-block field loading events.
+
 ### Skip an inactive presentation group
 
 An image block might have grid settings, carousel settings and a mixed layout that uses both. To skip a group only for a pure carousel, mark the group with the exact saved choice that disables it. Use this only for presentation settings that no consumer needs when the group is inactive.
