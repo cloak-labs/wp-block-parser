@@ -81,6 +81,22 @@ final class PresentationGroupsTest extends ParserTestCase
     }
   }
 
+  public function testCustomSelectorNamesAndChoicesComeFromTheSchema(): void
+  {
+    $GLOBALS['acf_stores']['fields']->set('field_density', [
+      'key' => 'field_density', 'name' => 'card_density', 'parent' => 'group_example',
+      'type' => 'select', 'choices' => ['compact' => 'Compact', 'spacious' => 'Spacious'],
+    ]);
+    $group = [
+      'name' => 'extra_spacing', 'cloakwp_defer_when' => 'compact',
+      'conditional_logic' => [[['field' => 'field_density', 'operator' => '==', 'value' => 'spacious']]],
+    ] + self::GROUP;
+    $data = ['card_density' => 'compact', '_card_density' => 'field_density'];
+    $this->assertSame([], $this->load($data, $group)['sub_fields']);
+    $this->assertSame(self::CHILDREN, $this->load(['card_density' => 'spacious'] + $data, $group)['sub_fields']);
+    $this->assertSame(self::CHILDREN, $this->load(['extra_spacing_gap' => 0] + $data, $group)['sub_fields']);
+  }
+
   public function testUsesOnlyAnAlreadyLoadedSingleChoiceSibling(): void
   {
     $store = $GLOBALS['acf_stores']['fields'];
@@ -114,7 +130,7 @@ final class PresentationGroupsTest extends ParserTestCase
 
   public function testChildAndGlobalFiltersKeepTheNativeSubtree(): void
   {
-    foreach (['acf/load_field/key=field_gap', 'acf/load_field/name=gap', 'acf/load_field/type=number',
+    foreach (['all', 'acf/load_field/key=field_gap', 'acf/load_field/name=gap', 'acf/load_field/type=number',
       'acf/load_field', 'acf/get_fields', 'acf/validate_field', 'acf/validate_field/type=group',
       'acf/get_valid_field', 'acf/get_valid_field/type=number', 'acf/translate_field', 'acf/translate_field/type=number'] as $hook) {
       $filter = static fn($field) => $field;

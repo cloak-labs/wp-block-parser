@@ -84,7 +84,8 @@ final class GroupFieldCacheTest extends ParserTestCase
     add_filter('acf/load_field/key=field_a', $mutate);
     $this->assertSame('Changed', $this->read()[0][0]['label']);
     remove_filter('acf/load_field/key=field_a', $mutate);
-    foreach (['acf/load_fields', 'acf/get_fields', 'acf/load_field/name=gap', 'acf/validate_field/type=number',
+    foreach (['all', 'acf/settings/l10n_textdomain', 'acf/settings/export_textdomain', 'acf/load_fields', 'acf/get_fields',
+      'acf/load_field/name=gap', 'acf/validate_field/type=number',
       'acf/load_field', 'acf/get_valid_field/type=number', 'acf/translate_field', 'acf/load_field/type=number'] as $hook) {
       $before = $this->loader->loads;
       $identity = static fn($value) => $value;
@@ -98,6 +99,21 @@ final class GroupFieldCacheTest extends ParserTestCase
     $before = $this->loader->loads;
     $this->read();
     $this->assertSame($before + 1, $this->loader->loads);
+  }
+
+  public function testReplacingAStockLoaderOrDisablingTheIndexBypassesWarmControls(): void
+  {
+    require_once ABSPATH . WPINC . '/class-wp-list-util.php';
+    $this->read();
+    $stock = acf_get_field_type('number');
+    $GLOBALS['test_field_types']['number'] = new \stdClass();
+    $this->read();
+    $GLOBALS['test_field_types']['number'] = $stock;
+    $this->read();
+    $this->assertSame(2, $this->loader->loads);
+    add_filter('cloakwp/block_parser/index_acf_fields', '__return_false');
+    $this->read();
+    $this->assertSame(3, $this->loader->loads);
   }
 
   public function testUnrelatedHooksDoNotDisableReuseButMatchingHooksStillRun(): void

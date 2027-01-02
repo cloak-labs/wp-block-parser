@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace CloakWP\BlockParser\Acf;
 
-use CloakWP\AcfPerformance\Core\IndexedAcfFieldStore;
-
 /** @internal Reuse plain local controls only within one ACF block transformer. */
 final class GroupFieldCache
 {
+  // Only stock leaf types with known loader behavior are safe to replay.
+  // A replacement registered under a stock type name must still run.
   private const TYPES = [
     'tab' => 'acf_field_tab',
     'text' => 'acf_field_text',
@@ -26,11 +26,9 @@ final class GroupFieldCache
   public function load(array $field, \ACF_Data $store, int $site, callable $native): array
   {
     $key = $field['key'] ?? null;
-    $local = $GLOBALS['acf_stores']['local-fields'] ?? null;
     if (($field['type'] ?? null) !== 'group' || ($field['ID'] ?? null) !== 0 || !empty($field['sub_fields'])
       || !is_string($key) || !str_starts_with($key, 'field_')
-      || !($local instanceof IndexedLocalFieldStore || $local instanceof IndexedAcfFieldStore)
-      || acf_get_local_store('fields') !== $local
+      || !($local = LocalFieldIndex::activeStore())
     ) {
       return $native($field);
     }
@@ -42,7 +40,7 @@ final class GroupFieldCache
       return $native($field);
     }
 
-    $hooks = self::controlHooks($types);
+    $hooks = FieldLoaderHooks::forControls($types);
     $entry = $this->entries[$site][$key] ?? null;
     if ($entry && $entry['raw'] === $raw && $entry['hooks'] === $hooks && $entry['types'] === $types) {
       // Match acf_get_field's writes in order, including duplicate names and tab aliases.
@@ -55,7 +53,7 @@ final class GroupFieldCache
     }
 
     foreach ($hooks as $hook => $priorities) {
-      if (!PresentationGroups::standardCallbacks($hook, $priorities)) {
+      if (!FieldLoaderHooks::standardCallbacks($hook, $priorities)) {
         return $native($field);
       }
     }
@@ -71,7 +69,7 @@ final class GroupFieldCache
   private static function controlTypes(array $raw, \ACF_Data $local, \ACF_Data $store): ?array
   {
     global $wp_filter;
-    if (!$raw || isset($wp_filter['all']) || isset($wp_filter['acf/settings/local'])
+    if (!$raw || isset($wp_filter['acf/settings/local']) || isset($wp_filter['acf/settings/export_textdomain'])
       || isset($wp_filter['acf/validate_setting']) || isset($wp_filter['acf/settings/l10n'])
     ) {
       return null;
@@ -98,24 +96,6 @@ final class GroupFieldCache
       }
     }
     return $types;
-  }
-
-  /** Compare the actual callback lists on each hit, including late changes and legacy hooks. */
-  private static function controlHooks(array $types): array
-  {
-    global $wp_filter;
-    // All control types run the global hooks. Only load_field also varies
-    // by name and key, both of which controlTypes() has already ruled out.
-    $hooks = [];
-    foreach (['load_fields', 'get_fields', 'load_field', 'get_valid_field', 'validate_field', 'translate_field'] as $hook) {
-      $hooks["acf/$hook"] = $wp_filter["acf/$hook"]->callbacks ?? [];
-    }
-    foreach (array_keys($types) as $type) {
-      foreach (['load_field', 'get_valid_field', 'validate_field', 'translate_field'] as $hook) {
-        $hooks["acf/$hook/type=$type"] = $wp_filter["acf/$hook/type=$type"]->callbacks ?? [];
-      }
-    }
-    return $hooks;
   }
 
   /** References and mutable objects would also change our copy of the registry. */
