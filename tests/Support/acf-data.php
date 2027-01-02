@@ -22,6 +22,14 @@ class ACF_Data
     return $this;
   }
 
+  public function alias($key, ...$aliases)
+  {
+    foreach ($aliases as $alias) {
+      $this->aliases[$alias] = $key;
+    }
+    return $this;
+  }
+
   public function remove($key)
   {
     unset($this->data[$key]);

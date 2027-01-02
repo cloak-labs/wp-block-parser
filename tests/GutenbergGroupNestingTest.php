@@ -105,6 +105,30 @@ final class GutenbergGroupNestingTest extends ParserTestCase
     ]));
   }
 
+  public function testParentIndexMatchesIndividualChecksAcrossMissingAndEmptyGroups(): void
+  {
+    $values = [
+      'photo_type' => '',
+      'photo_type_client_name' => null,
+      'queryish_value' => 0,
+      'repeat_0_image' => false,
+      'group__leaf' => '',
+      'trailing_' => 1,
+      7 => 'numeric key',
+    ];
+    $names = ['photo', 'photo_type', 'photo_type_client', 'photo_type_client_name',
+      'query', 'repeat_0', 'group', 'group_', 'trailing', '7', ''];
+    $parents = GutenbergGroupNesting::flattenedParents($values, array_fill_keys($names, 'field_key'));
+    $this->assertArrayNotHasKey('queryish', $parents);
+    foreach ($names as $name) {
+      $this->assertSame(
+        GutenbergGroupNesting::hasFlattenedChildren($name, array_keys($values)),
+        isset($parents[$name]),
+        $name
+      );
+    }
+  }
+
   public function testIsBlankTreatsAcfEmptyTaxonomyFalseAsBlank(): void
   {
     $this->assertTrue(GutenbergGroupNesting::isBlank(false));

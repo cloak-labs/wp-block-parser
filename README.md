@@ -486,6 +486,42 @@ resolve individual field keys from its cache. The parser reads the group once
 inside the block’s value-aware scope and passes those definitions to
 `cloakwp/block/data`. Leave this off if a formatting callback changes the schema.
 
+### Reuse ordinary controls across repeated blocks
+
+A grid can load the same tabs and numeric inputs for every block in a
+collection. For read requests with stable PHP field definitions, opt in with
+`cloakwp/block_parser/reuse_group_fields` (`bool $enabled, WP_Block $block, ?int $postId`).
+The parser defaults to false. An integration can choose the request scope
+independently of the block name. For example, enable reuse during a known
+read of a collection and remove the filter afterward.
+
+```php
+$reuse = static fn(): bool => true;
+add_filter('cloakwp/block_parser/reuse_group_fields', $reuse);
+try {
+  foreach ($posts as $post) {
+    $blocks[$post->ID] = $parser->parseBlocksFromPost($post);
+  }
+} finally {
+  remove_filter('cloakwp/block_parser/reuse_group_fields', $reuse);
+}
+```
+
+The first expansion runs through ACF. Within the same transformer and site,
+later blocks can reuse an unchanged group's direct children in their own
+temporary field store. This requires the local field index and value-aware
+loading. Eligible controls are tabs, accordions, text, numbers, select fields,
+radio buttons, button groups and true/false fields. Changes to child order,
+settings, field type defaults or relevant callbacks trigger a fresh read.
+For example, a custom select loader keeps groups with selects on the native
+path. A group containing only numeric controls can still reuse its definitions.
+
+Nested groups, repeaters, clones, dynamic choices, translated definitions and
+custom field loaders keep ACF's normal loading path. A nested group can still
+reuse its own eligible children. Every block reads and formats its own values.
+The parser never copies these entries into ACF's regular field store. Leave
+reuse disabled if your integration depends on per-block field loading events.
+
 ### Skip an inactive presentation group
 
 An image block might have grid settings, carousel settings and a mixed layout that uses both. To skip a group only for a pure carousel, mark the group with the exact saved choice that disables it. Use this only for presentation settings that no consumer needs when the group is inactive.
@@ -497,16 +533,11 @@ Group::make('Grid options')
   ->conditionalLogic([ConditionalLogic::where('layout', '!=', 'carousel')]);
 ```
 
-Opt the parser into that behavior for the relevant reads. This example assumes the block uses the value-aware scope described above and the layout selector comes before the group.
-
-```php
-add_filter('cloakwp/block_parser/defer_presentation_groups',
-  static fn(bool $enabled, WP_Block $block, ?int $postId): bool => $enabled || (
-    $block->name === 'acf/images' && wp_is_serving_rest_request()
-    && ($_SERVER['REQUEST_METHOD'] ?? '') === 'GET'
-    && $postId && get_post_type($postId) === 'page'
-  ), 10, 3);
-```
+Opt in for the relevant reads with `cloakwp/block_parser/defer_presentation_groups`
+(`bool $enabled, WP_Block $block, ?int $postId`). It accepts the same filter
+pattern as control reuse. Either feature can run independently inside the
+value-aware scope. Define the selector before the group. The selector name
+and choices come from the schema, so other layouts can use the same marker.
 
 The parser checks a single `==` or `!=` condition against the already loaded radio, button group or single select in the same field group. The saved name, field key and choice must agree. Missing values, saved group data or child references, compound rules and unfamiliar field loaders keep the full definition. Normal ACF reads, including the editor, retain the complete tree.
 

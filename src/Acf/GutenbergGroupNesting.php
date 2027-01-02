@@ -77,6 +77,40 @@ final class GutenbergGroupNesting
   }
 
   /**
+   * Index referenced parents once per block. Names can contain underscores
+   * and a grandchild can be present without the intermediate group value.
+   *
+   * @param array<string, mixed> $values
+   * @param array<string, string> $fieldKeys Field keys indexed by saved name.
+   * @return array<string, true>
+   */
+  public static function flattenedParents(array $values, array $fieldKeys): array
+  {
+    // Bound substring creation even for a long custom key full of underscores.
+    $lengths = [];
+    foreach ($fieldKeys as $name => $_) {
+      $lengths[strlen((string) $name)] = true;
+    }
+    $parents = [];
+    foreach ($values as $name => $_) {
+      if (!is_string($name)) {
+        continue;
+      }
+      $offset = 0;
+      while (($separator = strpos($name, '_', $offset)) !== false) {
+        if (isset($lengths[$separator])) {
+          $prefix = substr($name, 0, $separator);
+          if (isset($fieldKeys[$prefix])) {
+            $parents[$prefix] = true;
+          }
+        }
+        $offset = $separator + 1;
+      }
+    }
+    return $parents;
+  }
+
+  /**
    * True when a Gutenberg field name looks like a flattened child of $parentName.
    */
   public static function hasFlattenedChildren(string $parentName, array $fieldNames): bool

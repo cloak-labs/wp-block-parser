@@ -14,6 +14,16 @@ final class LocalFieldIndex
 {
   private static ?\WeakMap $stores = null;
 
+  /** Only the two supported indexes preserve ACF's ordered parent queries. */
+  public static function activeStore(): ?\ACF_Data
+  {
+    $store = $GLOBALS['acf_stores']['local-fields'] ?? null;
+    if (!($store instanceof IndexedLocalFieldStore || $store instanceof IndexedAcfFieldStore)) {
+      return null;
+    }
+    return acf_get_local_store('fields') === $store ? $store : null;
+  }
+
   /**
    * ACF's native field loaders still run, including clone/layout expansion and
    * acf/load_field(s) filters. Only its local registry's parent lookup changes.

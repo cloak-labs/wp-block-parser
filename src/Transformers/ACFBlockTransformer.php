@@ -4,6 +4,7 @@ namespace CloakWP\BlockParser\Transformers;
 
 use WP_Block;
 use CloakWP\BlockParser\Acf\BlockDataFilters;
+use CloakWP\BlockParser\Acf\GroupFieldCache;
 use CloakWP\BlockParser\Acf\GutenbergGroupNesting;
 use CloakWP\BlockParser\Acf\LocalFieldIndex;
 use CloakWP\BlockParser\Acf\ValueAwareFieldLoading;
@@ -18,6 +19,7 @@ class ACFBlockTransformer extends AbstractBlockTransformer
 {
   /** @var string The type of block this transformer handles */
   protected static string $type = 'acf';
+  private ?GroupFieldCache $groupFields = null;
 
   /**
    * Transform an ACF block's data into a more use-able, structured form
@@ -32,7 +34,10 @@ class ACFBlockTransformer extends AbstractBlockTransformer
     return LocalFieldIndex::run(fn() => ValueAwareFieldLoading::run(
       $block->attributes['data'] ?? [],
       fn() => $this->transformWithFieldIndex($block, $postId),
-      (bool) apply_filters('cloakwp/block_parser/defer_presentation_groups', false, $block, $postId)
+      (bool) apply_filters('cloakwp/block_parser/defer_presentation_groups', false, $block, $postId),
+      apply_filters('cloakwp/block_parser/reuse_group_fields', false, $block, $postId)
+        ? ($this->groupFields ??= new GroupFieldCache())
+        : null
     ));
   }
 
@@ -127,16 +132,18 @@ class ACFBlockTransformer extends AbstractBlockTransformer
     
     // ===== SECOND LOOP 
     // This loop retrieves the field objects for all fields in the block that actually have values.
+    $parents = null;
     foreach ($nameKeyPairs as $fieldName => $fieldKey) {
       $fieldValue = $nameValuePairs[$fieldName] ?? null;
 
       // Gutenberg stores group subfields as `{parent}_{child}` with an empty parent
       // value (""). Skip only true leaf empties — not group parents with children.
-      if ($this->isEmptyFieldValue($fieldValue)
-        && !GutenbergGroupNesting::hasFlattenedChildren($fieldName, array_keys($nameValuePairs))
-      ) {
-        $allBlockFieldKeys[$fieldKey] = true;
-        continue;
+      if ($this->isEmptyFieldValue($fieldValue)) {
+        $parents ??= GutenbergGroupNesting::flattenedParents($nameValuePairs, $nameKeyPairs);
+        if (!isset($parents[$fieldName])) {
+          $allBlockFieldKeys[$fieldKey] = true;
+          continue;
+        }
       }
 
       // Definition only: acf_get_field($fieldKey) avoids load_value/format_value. Profiler times this as "definitions".

@@ -8,7 +8,7 @@ use CloakWP\ACF\Fields\{InnerBlocks, Query};
 use CloakWP\BlockParser\Transformers\ACFBlockTransformer;
 use CloakWP\BlockParser\Acf\ValueAwareFieldLoading;
 use Extended\ACF\ConditionalLogic;
-use Extended\ACF\Fields\{Group, Number, RadioButton, Repeater, Text};
+use Extended\ACF\Fields\{Group, Number, RadioButton, Repeater, Select, Tab, Text};
 use Extended\ACF\Location;
 
 if (!function_exists('acf_get_field')) {
@@ -211,5 +211,75 @@ remove_filter($childHook, $mutate);
 $same([0, 0, 1, 1], $present('carousel'), 'Removing the filter should resume selective loading');
 $same(1, count(acf_get_field($gridOptions['key'])['sub_fields']), 'Editor lost grid children');
 $same(1, count(acf_get_field($carouselOptions['key'])['sub_fields']), 'Editor lost carousel children');
+
+// Reuse only the static children. Values, loader changes, and alias order remain live.
+$group = register_extended_field_group([
+  'title' => 'Control fixture', 'key' => 'control_fixture',
+  'location' => [Location::where('block', 'acf/control-fixture')],
+  'fields' => [
+    Group::make('Options')->fields([
+      Tab::make('First'), Number::make('Gap'), Tab::make('Second'), Text::make('Caption'),
+      Select::make('Size')->choices(['sm' => 'Small', 'lg' => 'Large']),
+    ]),
+  ],
+])['fields'][0];
+register_block_type('acf/control-fixture', ['attributes' => ['data' => ['type' => 'object']]]);
+[, $gap, , $caption, $size] = $group['sub_fields'];
+$transformer = new ACFBlockTransformer();
+$aliases = [];
+add_filter('cloakwp/block/data', static function ($block) use (&$aliases) {
+  $aliases = acf_get_store('fields')->aliases;
+  return $block;
+});
+$controls = static function (int $value) use ($group, $gap, $caption, $size, $transformer, &$definitions, &$aliases): array {
+  $data = [
+    'options' => '', '_options' => $group['key'],
+    'options_gap' => (string) $value, '_options_gap' => $gap['key'],
+    'options_caption' => "Label $value", '_options_caption' => $caption['key'],
+    'options_size' => $value ? 'lg' : 'sm', '_options_size' => $size['key'],
+  ];
+  $before = did_filter('acf/load_field');
+  $block = $transformer->transform(new WP_Block([
+    'blockName' => 'acf/control-fixture', 'attrs' => ['data' => $data], 'innerBlocks' => [],
+    'innerHTML' => '', 'innerContent' => [],
+  ]), 3);
+  return [$definitions, $block['data'], $aliases, did_filter('acf/load_field') - $before];
+};
+$before = $original->get();
+$beforeAliases = $original->aliases;
+$expected = $controls(2);
+$next = $controls(0);
+add_filter('cloakwp/block_parser/reuse_group_fields', '__return_true');
+$same($expected, $controls(2), 'First expansion must be native');
+$hit = $controls(0);
+$same(array_slice($next, 0, 3), array_slice($hit, 0, 3), 'Warm definitions, zero, captions or aliases changed');
+$same($next[3] - 5, $hit[3], 'Expected five fewer field loads');
+$same('Label 0', $hit[1]['options']['caption'], 'Value from previous block was reused');
+$same('sm', $hit[1]['options']['size'], 'Select value from previous block was reused');
+
+$choiceFilter = static function ($field) {
+  $field['choices']['sm'] = 'Compact';
+  return $field;
+};
+add_filter('acf/load_field/type=select', $choiceFilter);
+$same('Compact', $controls(0)[0][0]['sub_fields'][4]['choices']['sm'], 'Late select choices were ignored');
+remove_filter('acf/load_field/type=select', $choiceFilter);
+$same($hit, $controls(0), 'A custom select loader affected the original choices');
+
+$hook = 'acf/load_field/key=' . $gap['key'];
+add_filter($hook, $mutate);
+$same('Filtered gap', $controls(1)[0][0]['sub_fields'][1]['label'], 'Late field filter was skipped');
+remove_filter($hook, $mutate);
+$same($hit, $controls(0), 'Removing the filter should restore reuse');
+
+$changed = acf_get_local_field($gap['key']);
+$changed['label'] = 'Spacing';
+acf_get_local_store('fields')->set($gap['key'], $changed);
+$same('Spacing', $controls(3)[0][0]['sub_fields'][1]['label'], 'Local field edit was ignored');
+$same($hit[3], $controls(4)[3], 'Updated group was not reusable');
+$same($before, $original->get(), 'Field definitions escaped to the normal store');
+$same($beforeAliases, $original->aliases, 'Field aliases escaped to the normal store');
+remove_filter('cloakwp/block_parser/reuse_group_fields', '__return_true');
+$same($next[3], $controls(0)[3], 'Opting out must restore native loads');
 
 echo "Value-aware fields WordPress: $checks checks passed.\n";
